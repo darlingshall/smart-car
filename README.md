@@ -104,7 +104,10 @@ python test_pico.py
 
 ### Pico 端
 
-将 `pico/main.py` 烧录或复制到 Pico 后运行。
+1. 首次使用先烧录 MicroPython 固件（BOOTSEL + `.uf2`）
+2. 用 USB 线连接 Pico 与电脑/树莓派，打开 Thonny，选择 MicroPython (Raspberry Pi Pico) 解释器
+3. 在 Thonny 中打开本地 `pico/main.py`，另存到 Pico 的 `main.py`
+4. Pico 上电自动运行 `main.py`，等待树莓派 UART 指令
 
 ## 文档
 
