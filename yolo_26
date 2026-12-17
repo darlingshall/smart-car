@@ -1,0 +1,10 @@
+from ultralytics import YOLO
+
+# 加载 YOLO26n.onnx PyTorch 模型
+model = YOLO("/home/pi/yolo26n.onnx")
+
+results = model("/home/pi/Pictures/bus.jpg", save=True)
+print(results[0].boxes)
+
+
+
