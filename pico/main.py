@@ -47,13 +47,13 @@ def drive(left_speed, right_speed):
     left_speed = max(-65535, min(65535, left_speed))
     right_speed = max(-65535, min(65535, right_speed))
     
-    # 控制左侧 (电机 A 和 C)
+    # 控制右侧 (电机 A 和 C)
     left_dir = 1 if left_speed >= 0 else 0
     left_pwm = abs(left_speed)
     set_motor(0, left_pwm, left_dir) # 电机 A
     set_motor(2, left_pwm, left_dir) # 电机 C
     
-    # 控制右侧 (电机 B 和 D)
+    # 控制左侧 (电机 B 和 D)
     right_dir = 1 if right_speed >= 0 else 0
     right_pwm = abs(right_speed)
     set_motor(1, right_pwm, right_dir) # 电机 B
