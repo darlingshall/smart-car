@@ -61,8 +61,15 @@ def control_car(x_center):
         uart.write(b"F")
         print("动作：直行/停止")
 
-roi_x1, roi_y1 = 0.3, 0.2
-roi_x2, roi_y2 = 0.7, 0.8
+roi_x_min, roi_y_min = 0.3, 0.2
+roi_x_max, roi_y_max = 0.7, 0.8
+
+state = "scanning"
+locked_target_id = None
+target_enter_time = 0
+locak_delay = 1.0
+last_scan_time = 0
+scan_interval =1
 
 print("开始 YOLO 推理并 RTSP 推流...")
 try:
@@ -78,6 +85,10 @@ try:
         result = model.track(frame, imgsz=320, persist=True,
                                classes=[0], verbose=False, conf=0.5,
                                track_buffer=60, match_thresh=0.7)
+
+        current_frame_target_id = None
+        current_frame_x_center = None
+
         has_det = (
             result[0].boxes is not None
             and len(result[0].boxes) > 0 
@@ -89,12 +100,41 @@ try:
             confs = boxes.conf.cpu().tolist()
             ids = boxes.id.int().cpu().tolist()
             for i, (cls, conf, id) in enumetrate(zip(cls_id, confs, ids)):
-                x_cn, y_cn, h_n, w_n = boxes.xyxyn[i].cpu().tolist()
-                control_car(x_cn)
+                x_center, y_center, _, _ = boxes.xyxyn[i].cpu().tolist()
+                if roi_x_min <= x_center <=roi_x_max and roi_y_min <= y_center <= roi_y_max:
+                    current_frame_target_id = id
+                    current_frame_x_center = x_center
+                    break
+
+        current_time = time.time()
+
+        if state == "scanning":
+            if current_frame_target_id is not None:
+                locked_target_id = current_frame_target_id
+                target_enter_time = current_time
+                state = "tracking"
+                uart.write(b"S")
+            else:
+                if current_time - last_scan_time > scan_interval:
+                    uart.write(b"L")
+                    last_scan_time = current_time
+        elif state == "tracking":
+            if current_frame_target_id == locked_target_id:
+                time_in_roi = current_time - target_enter_time
+                if time_in_roi >= locak_delay:
+                    control_car(current_frame_x_center)
+                else:
+                    uart.write(b"S")
+            else:
+                locked_target_id = None
+                state = "scanning"
+                uart.write(b"D")
+
+                
 
 
-        x1, y1 = int(roi_x1 * w), int(roi_y1 * h)
-        x2, y2 = int(roi_x2 * w), int(roi_y2 * h)
+        x1, y1 = int(roi_x_min * w), int(roi_y_min * h)
+        x2, y2 = int(roi_x_max * w), int(roi_y_max * h)
         # 获取画好框的画面
         annotated_frame = result[0].plot()
 
