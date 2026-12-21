@@ -5,7 +5,7 @@
 | 树莓派 | Pico | 说明 |
 |---|---|---|
 | GPIO14 (TXD) | GP17 (RX) | 树莓派发 → Pico 收 |
-| GPIO15 (RXD) | GP18 (TX) | Pico 发 → 树莓派收 |
+| GPIO15 (RXD) | GP16 (TX) | Pico 发 → 树莓派收 |
 | GND | GND | 必须共地 |
 
 注意：TX/RX 要交叉接；两边都是 3.3V 电平，直连安全。
