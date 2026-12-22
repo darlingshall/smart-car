@@ -3,10 +3,10 @@ import time
 
 
 # 1. 初始化 PWM 调速 (GP2~GP5)
-pwm_a = PWM(Pin(2)) # 左前
-pwm_b = PWM(Pin(3)) # 右前
-pwm_c = PWM(Pin(4)) # 左后
-pwm_d = PWM(Pin(5)) # 右后
+pwm_a = PWM(Pin(2)) # 右前
+pwm_b = PWM(Pin(3)) # 左后
+pwm_c = PWM(Pin(4)) # 右后
+pwm_d = PWM(Pin(5)) # 左前
 
 pwms = [pwm_a, pwm_b, pwm_c, pwm_d]
 for pwm in pwms:
@@ -106,37 +106,54 @@ led = Pin(25, Pin.OUT)
 led_counter = 0
 uart = UART(0, baudrate=115200, tx=Pin(16), rx=Pin(17))
 last_cmd = time.ticks_ms()
-while True:
-    if uart.any():
-        cmd = uart.read(1)
-        last_cmd = time.ticks_ms()
-        if cmd == b'F':
-            forward()
-        elif cmd == b'B':
-            backward()
-        elif cmd == b'L':
-            turn_left()
-        elif cmd == b'R':
-            turn_right()
-        elif cmd == b'A':
-            arc_left()
-        elif cmd == b'D':
-            arc_right()
-        elif cmd == b'Q':
-            back_left()
-        elif cmd == b'E':
-            back_right()
-        elif cmd == b'S':
-            stop_all()
-    if time.ticks_diff(time.ticks_ms(), last_cmd) > 2000:
-        brake_all()
-    led_counter += 1
-    if led_counter >= 50:
-        led.toggle()
-        led_counter = 0
-    time.sleep(0.01)
-        
-        
-        
-        
 
+VALID_COMMANDS = {
+    b'F': forward,
+    b'B': backward,
+    b'L': turn_left,
+    b'R': turn_right,
+    b'A': arc_left,
+    b'D': arc_right,
+    b'Q': back_left,
+    b'E': back_right,
+    b'S': stop_all,
+}
+
+TIMEOUT_MS = 2000
+timed_out = False
+last_led_toggle = time.ticks_ms()
+
+try:
+    while True:
+        if uart.any():
+            cmd = uart.read(1)
+
+            # 只有已知命令才刷新看门狗计时
+            action = VALID_COMMANDS.get(cmd)
+            if action is not None:
+                action()
+                last_cmd = time.ticks_ms()
+                timed_out = False
+
+        if not timed_out and time.ticks_diff(time.ticks_ms(), last_cmd) > TIMEOUT_MS:
+            brake_all()
+            timed_out = True
+
+        now = time.ticks_ms()
+        if time.ticks_diff(now, last_led_toggle) >= 500:
+            led.toggle()
+            last_led_toggle = now
+
+        time.sleep_ms(10)
+
+except KeyboardInterrupt:
+    print("收到中断，正在停止")
+
+finally:
+    stop_all()
+    stby.value(0)
+
+    for pwm in pwms:
+        pwm.deinit()
+
+    uart.deinit()
