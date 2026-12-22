@@ -104,73 +104,37 @@ def back_right():
 
 led = Pin(25, Pin.OUT)
 led_counter = 0
-uart = UART(0, baudrate=115200, tx=Pin(16), rx=Pin(17), timeout=1000)
+uart = UART(0, baudrate=115200, tx=Pin(16), rx=Pin(17))
 last_cmd = time.ticks_ms()
-
-import time
-from machine import Pin, UART
-
-# 假设你已经初始化了 uart, led, 以及各个电机控制函数
-# uart = UART(0, baudrate=115200, tx=Pin(0), rx=Pin(1))
-# led = Pin(25, Pin.OUT)
-
-last_cmd_time = time.ticks_ms()
-led_counter = 0
-
 while True:
-    try:
-        # 【优化1】只要缓冲区有数据，就全部读出来
-        if uart.any():
-            # 一次性读取所有可用数据，避免指令堆积
-            data = uart.read() 
-            
-            # 如果读取到了数据
-            if data:
-                # 只取最后一个字节（最新指令），丢弃中间积压的旧指令
-                cmd = data[-1:] 
-                
-                # 更新最后收到指令的时间
-                last_cmd_time = time.ticks_ms()
-                
-                # 解析并执行最新指令
-                if cmd == b'F':
-                    forward()
-                elif cmd == b'B':
-                    backward()
-                elif cmd == b'L':
-                    turn_left()
-                elif cmd == b'R':
-                    turn_right()
-                elif cmd == b'A':
-                    arc_left()
-                elif cmd == b'D':
-                    arc_right()
-                elif cmd == b'Q':
-                    back_left()
-                elif cmd == b'E':
-                    back_right()
-                elif cmd == b'S':
-                    stop_all()
-
-        # 【安全机制】如果超过 2 秒没收到新指令，强制刹车
-        if time.ticks_diff(time.ticks_ms(), last_cmd_time) > 2000:
-            brake_all()
-
-        # LED 心跳闪烁
-        led_counter += 1
-        if led_counter >= 50:
-            led.toggle()
-            led_counter = 0
-
-        # 短暂延时，降低 CPU 占用
-        time.sleep(0.01)
-
-    except Exception as e:
-        # 【优化2】异常捕获，防止程序崩溃卡死
-        print(f"主循环异常: {e}，正在恢复...")
-        time.sleep(2) # 稍微等一下，避开异常风暴
-        # 重新初始化串口
-        uart.init(baudrate=115200, tx=Pin(16), rx=Pin(17), timeout=1000)
+    if uart.any():
+        cmd = uart.read(1)
+        last_cmd = time.ticks_ms()
+        if cmd == b'F':
+            forward()
+        elif cmd == b'B':
+            backward()
+        elif cmd == b'L':
+            turn_left()
+        elif cmd == b'R':
+            turn_right()
+        elif cmd == b'A':
+            arc_left()
+        elif cmd == b'D':
+            arc_right()
+        elif cmd == b'Q':
+            back_left()
+        elif cmd == b'E':
+            back_right()
+        elif cmd == b'S':
+            stop_all()
+    if time.ticks_diff(time.ticks_ms(), last_cmd) > 2000:
+        brake_all()
+    led_counter += 1
+    if led_counter >= 50:
+        led.toggle()
+        led_counter = 0
+    time.sleep(0.01)
         
         
         
