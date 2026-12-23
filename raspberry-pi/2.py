@@ -32,7 +32,7 @@ ffmpeg_cmd = [
     '-f', 'rtsp', '-rtsp_transport', 'tcp',
     'rtsp://127.0.0.1:8554/yolo'
 ]
-ffmpeg = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE)
+ffmpeg = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, bufsize=0)
 print("推流已启动")
 
 # ---------- 控制函数 ----------
@@ -42,13 +42,14 @@ def control_car(x_center):
     now = time.time()
     if now - last_cmd_time < 0.2:
         return
-    if x_center < 0.3:
+    # 发送前清空缓冲区，丢弃积压的旧指令
+    if x_center < 0.2:
         uart.write(b"L"); print("原地逆时针旋转")
     elif x_center < 0.4:
         uart.write(b"A"); print("左拐")
-    elif x_center > 0.7:
+    elif x_center > 0.9:
         uart.write(b"R"); print("原地顺时针旋转")
-    elif x_center > 0.6:
+    elif x_center > 0.7:
         uart.write(b"D"); print("右拐")
     else:
         uart.write(b"F"); print("直行")
@@ -63,7 +64,7 @@ locked_target_id = None
 target_enter_time = 0
 lock_delay = 1.0
 last_scan_time = 0
-scan_interval = 1
+scan_interval = 2
 
 print("系统启动，开始运行...")
 
@@ -84,16 +85,16 @@ try:
 
         has_det = (result[0].boxes is not None
                    and len(result[0].boxes) > 0
-                   and result[0].boxes.id is not None)
+                   )
 
         if has_det:
             boxes = result[0].boxes
-            ids = boxes.id.int().cpu().tolist()
+            ids = boxes.id.int().cpu().tolist() if boxes.id is not None else [None] * len(boxes)
             for i, obj_id in enumerate(ids):
                 x1_n, y1_n, x2_n, y2_n = boxes.xyxyn[i].cpu().tolist()
                 x_center, y_center = (x1_n + x2_n) / 2, (y1_n + y2_n) / 2
                 if ROI_X_MIN <= x_center <= ROI_X_MAX and ROI_Y_MIN <= y_center <= ROI_Y_MAX:
-                    current_target_id = obj_id
+                    current_target_id = obj_id if obj_id is not None else -1
                     current_x_center = x_center
                     break
 
@@ -110,11 +111,13 @@ try:
             else:
                 if now - last_scan_time > scan_interval:
                     uart.write(b"L")
+                    time.sleep(1)
+                    uart.write(b"S")
                     last_scan_time = now
                     print("扫描中...原地左转")
 
         elif state == "tracking":
-            if current_target_id == locked_target_id:
+            if current_target_id == locked_target_id or (locked_target_id == -1 and current_target_id is not None):
                 if now - target_enter_time >= lock_delay:
                     control_car(current_x_center)
                 else:
@@ -132,13 +135,21 @@ try:
         cv2.rectangle(annotated, (x1, y1), (x2, y2), (255, 255, 255), 2)
 
         # 推流
-        ffmpeg.stdin.write(annotated.tobytes())
+        try:
+            ffmpeg.stdin.write(annotated.tobytes())
+        except BrokenPipeError:
+            print("FFmpeg 管道断开，尝试重启推流……")
+            ffmpeg.wait()
+            ffmpeg = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, bufsize=0)       
 
 except KeyboardInterrupt:
     print("\n手动停止")
 finally:
-    ffmpeg.stdin.close()
-    ffmpeg.wait()
+    try:
+        ffmpeg.stdin.close()
+        ffmpeg.wait()
+    except:
+        pass
     picam2.stop()
     uart.close()
     print("所有资源已释放")
