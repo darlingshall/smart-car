@@ -1,163 +1,207 @@
-from picamera2 import Picamera2
-from ultralytics import YOLO
-import cv2
-import subprocess
-import serial
-import time
+# ============================================================
+# 导入所需库
+# ============================================================
+from picamera2 import Picamera2     # 树莓派摄像头库
+from ultralytics import YOLO        # YOLO 目标检测/跟踪模型
+import cv2                          # OpenCV 图像处理
+import subprocess                   # 用于启动 FFmpeg 推流子进程
+import serial                       # 串口通信（与下位机/单片机通信）
+import time                         # 时间相关操作
 
-# ---------- 初始化 ----------
-uart = serial.Serial('/dev/serial0', 115200, timeout=1)
+# ============================================================
+# 初始化串口
+# ============================================================
+uart = serial.Serial('/dev/serial0', 115200, timeout=1)     # 打开树莓派串口0，波特率115200
 print("串口已打开")
 
+# ============================================================
+# 初始化摄像头
+# ============================================================
 picam2 = Picamera2()
+# 配置预览模式：RGB888格式，分辨率320x240，帧率8fps
 picam2.configure(picam2.create_preview_configuration(
     main={"format": "RGB888", "size": (320, 240)},
     controls={"FrameRate": 8}
 ))
-picam2.start()
-time.sleep(10)
+picam2.start()          # 启动摄像头
+time.sleep(10)          # 等待摄像头稳定（预热）
 print("摄像头已启动")
 
-model = YOLO("/home/pi/yolo26n.onnx")
+# ============================================================
+# 加载 YOLO 模型
+# ============================================================
+model = YOLO("/home/pi/yolo26n.onnx")       # 加载 ONNX 格式的 YOLO 模型
 print("模型已加载")
 
-# ---------- FFmpeg 推流 ----------
+# ============================================================
+# 配置 FFmpeg 推流命令
+# 将处理后的帧通过管道输入 FFmpeg，编码为 H.264 并推送到本地 RTSP 服务
+# ============================================================
 ffmpeg_cmd = [
-    'ffmpeg', '-y',
-    '-f', 'rawvideo', '-vcodec', 'rawvideo',
-    '-s', '320x240', '-pix_fmt', 'bgr24', '-r', '10',
-    '-i', '-',
-    '-c:v', 'libx264', '-preset', 'ultrafast',
-    '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',
-    '-f', 'rtsp', '-rtsp_transport', 'tcp',
-    'rtsp://127.0.0.1:8554/yolo'
+    'ffmpeg', '-y',                             # 覆盖输出文件
+    '-f', 'rawvideo', '-vcodec', 'rawvideo',    # 输入为原始视频帧
+    '-s', '320x240', '-pix_fmt', 'bgr24', '-r', '10',   # 输入尺寸、像素格式、帧率
+    '-i', '-',                                  # 从标准输入(stdin)读取
+    '-c:v', 'libx264', '-preset', 'ultrafast',  # H.264 编码，超快预设
+    '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',  # 零延迟调优，输出像素格式
+    '-f', 'rtsp', '-rtsp_transport', 'tcp',     # 输出 RTSP 流，TCP 传输
+    'rtsp://127.0.0.1:8554/yolo'                # 推流地址（本地 MediaMTX 等 RTSP 服务器）
 ]
-ffmpeg = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, bufsize=0)
+ffmpeg = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, bufsize=0)     # 启动 FFmpeg 子进程
 print("推流已启动")
 
-# ---------- 控制函数 ----------
-last_cmd_time = 0
+# ============================================================
+# 小车控制函数
+# 根据目标在画面中的水平中心位置 x_center（归一化 0~1）发送对应指令
+# 指令含义：L=原地逆时针旋转, A=左拐, R=原地顺时针旋转, D=右拐, F=直行, S=停止
+# ============================================================
+last_cmd_time = 0           # 上一次发送指令的时间戳（用于限频）
 def control_car(x_center):
     global last_cmd_time
     now = time.time()
-    if now - last_cmd_time < 0.2:
+    if now - last_cmd_time < 0.2:       # 指令发送间隔至少 0.2 秒，避免串口拥堵
         return
     # 发送前清空缓冲区，丢弃积压的旧指令
-    if x_center < 0.2:
+    if x_center < 0.2:                  # 目标在画面最左侧
         uart.write(b"L"); print("原地逆时针旋转")
-    elif x_center < 0.4:
+    elif x_center < 0.4:                # 目标在画面偏左
         uart.write(b"A"); print("左拐")
-    elif x_center > 0.9:
+    elif x_center > 0.9:                # 目标在画面偏右
         uart.write(b"R"); print("原地顺时针旋转")
-    elif x_center > 0.7:
+    elif x_center > 0.7:                # 目标在画面偏右
         uart.write(b"D"); print("右拐")
-    else:
+    else:                               # 目标在画面中间区域
         uart.write(b"F"); print("直行")
     last_cmd_time = now
 
-# ---------- 状态机参数 ----------
-ROI_X_MIN, ROI_Y_MIN = 0.1, 0.1
-ROI_X_MAX, ROI_Y_MAX = 0.9, 0.9
+# ============================================================
+# 状态机参数
+# ============================================================
+ROI_X_MIN, ROI_Y_MIN = 0.1, 0.1         # 感兴趣区域（ROI）左上角归一化坐标
+ROI_X_MAX, ROI_Y_MAX = 0.9, 0.9         # ROI 右下角归一化坐标
 
-state = "scanning"
-locked_target_id = None
-target_enter_time = 0
-lock_delay = 1.0
-last_scan_time = 0
-scan_interval = 1.5
+state = "scanning"                   # 初始状态：扫描（寻找目标）
+locked_target_id = None              # 当前锁定的目标 ID
+target_enter_time = 0                # 目标进入锁定状态的时间戳
+lock_delay = 1.0                     # 锁定后等待 1 秒再开始控制（避免抖动）
+last_scan_time = 0                   # 上次扫描动作的时间戳
+scan_interval = 1.5                  # 扫描间隔 1.5 秒
 
-last_known_x = 0.5
-lost_direction = b"L"
+last_known_x = 0.5                   # 目标丢失前最后一次已知的水平位置（默认居中）
+lost_direction = b"L"                # 目标丢失后的扫描方向（默认逆时针）
 
 print("系统启动，开始运行...")
 
-# ---------- 主循环 ----------
+# ============================================================
+# 主循环
+# ============================================================
 try:
     while True:
+        # 从摄像头捕获一帧图像
         frame = picam2.capture_array()
-        h, w = frame.shape[:2]
+        h, w = frame.shape[:2]      # 获取图像高、宽
 
-        # YOLO 推理
+        # 使用 YOLO 进行跟踪推理
+        # imgsz=320: 输入尺寸; persist=True: 保持跟踪ID; classes=[0]: 只检测类别0
+        # verbose=False: 不打印日志; conf=0.5: 置信度阈值
         result = model.track(frame, imgsz=320, persist=True,
                      classes=[0], verbose=False, conf=0.5
                      )
 
-        # 解析检测
-        current_target_id = None
-        current_x_center = None
+        # 解析检测结果
+        current_target_id = None        # 当前帧中 ROI 内目标的 ID
+        current_x_center = None         # 当前帧中 ROI 内目标的水平中心（归一化）
 
+        # 判断是否有检测结果
         has_det = (result[0].boxes is not None
                    and len(result[0].boxes) > 0
                    )
 
         if has_det:
             boxes = result[0].boxes
+            # 获取每个检测框的跟踪 ID（若没有 ID 则用 None 占位）
             ids = boxes.id.int().cpu().tolist() if boxes.id is not None else [None] * len(boxes)
             for i, obj_id in enumerate(ids):
+                # 获取归一化的边界框坐标 (x1, y1, x2, y2)
                 x1_n, y1_n, x2_n, y2_n = boxes.xyxyn[i].cpu().tolist()
+                # 计算边界框中心点（归一化）
                 x_center, y_center = (x1_n + x2_n) / 2, (y1_n + y2_n) / 2
+                # 判断中心点是否落在 ROI 内
                 if ROI_X_MIN <= x_center <= ROI_X_MAX and ROI_Y_MIN <= y_center <= ROI_Y_MAX:
-                    current_target_id = obj_id if obj_id is not None else -1
+                    current_target_id = obj_id if obj_id is not None else -1        # 无ID时用-1代替
                     current_x_center = x_center
-                    break
+                    break       # 只取第一个满足条件的目标
 
         now = time.time()
 
-        # 状态机
+        # ---------- 状态机处理 ----------
         if state == "scanning":
+            # 扫描状态：寻找目标
             if current_target_id is not None:
+                # 发现目标，锁定并进入跟踪状态
                 locked_target_id = current_target_id
                 target_enter_time = now
                 state = "tracking"
-                uart.write(b"S")
+                uart.write(b"S")        # 发送停止指令，先稳住
                 print(f"发现目标 ID={locked_target_id}，锁定中...")
             else:
+                # 未发现目标，按扫描间隔原地旋转扫描
                 if now - last_scan_time > scan_interval:
                     uart.write(lost_direction)
                     time.sleep(0.5)
-                    uart.write(b"S")
+                    uart.write(b"S")        # 旋转后停止
                     last_scan_time = now
                     print(f"扫描中...原地{'顺时针旋转' if lost_direction == b'L' else '逆时针旋转'}")
 
         elif state == "tracking":
+            # 跟踪状态：持续跟踪已锁定目标
             if current_target_id == locked_target_id or (locked_target_id == -1 and current_target_id is not None):
+                # 目标仍在 ROI 内（或原目标无ID但当前有目标）
                 last_known_x = current_x_center
                 if now - target_enter_time >= lock_delay:
+                    # 锁定稳定后，根据目标位置控制小车
                     control_car(current_x_center)
                 else:
+                    # 锁定初期先停止，等待稳定
                     uart.write(b"S")
             else:
-                if last_known_x > 0.5:
-                    lost_direction = b"R"
+                # 目标丢失
+                # 根据目标最后出现的位置决定扫描方向
+                if last_known_x > 0.5:      
+                    lost_direction = b"R"       # 目标在右侧丢失，向右扫描
                 else:
-                    lost_direction = b"L"
+                    lost_direction = b"L"       # 目标在左侧丢失，向左扫描
                 locked_target_id = None
                 state = "scanning"
                 uart.write(b"D")
                 print("目标丢失，回到扫描")
 
-        # 画框 + ROI
-        annotated = result[0].plot()
-        x1 = int(ROI_X_MIN * w); y1 = int(ROI_Y_MIN * h)
-        x2 = int(ROI_X_MAX * w); y2 = int(ROI_Y_MAX * h)
-        cv2.rectangle(annotated, (x1, y1), (x2, y2), (255, 255, 255), 2)
+        # ---------- 可视化：画检测框 + ROI 区域 ----------
+        annotated = result[0].plot()                        # 在帧上绘制 YOLO 检测框
+        x1 = int(ROI_X_MIN * w); y1 = int(ROI_Y_MIN * h)    # ROI 左上角像素坐标
+        x2 = int(ROI_X_MAX * w); y2 = int(ROI_Y_MAX * h)    # ROI 右下角像素坐标
+        cv2.rectangle(annotated, (x1, y1), (x2, y2), (255, 255, 255), 2)    # 画白色 ROI 矩形
 
-        # 推流
+        # ---------- 推流 ----------
         try:
-            ffmpeg.stdin.write(annotated.tobytes())
+            ffmpeg.stdin.write(annotated.tobytes())     # 将处理后的帧写入 FFmpeg 管道
         except BrokenPipeError:
+            # FFmpeg 管道断开时尝试重启推流
             print("FFmpeg 管道断开，尝试重启推流……")
             ffmpeg.wait()
-            ffmpeg = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, bufsize=0)       
+            ffmpeg = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, bufsize=0)    
 
+# ============================================================
+# 异常处理与资源释放
+# ============================================================
 except KeyboardInterrupt:
     print("\n手动停止")
 finally:
     try:
-        ffmpeg.stdin.close()
-        ffmpeg.wait()
+        ffmpeg.stdin.close()        # 关闭 FFmpeg 输入管道
+        ffmpeg.wait()               # 等待 FFmpeg 进程结束
     except:
         pass
-    picam2.stop()
-    uart.close()
+    picam2.stop()                   # 停止摄像头
+    uart.close()                    # 关闭串口
     print("所有资源已释放")
