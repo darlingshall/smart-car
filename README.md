@@ -105,7 +105,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 
 # 串口测试
-python test_pico.py
+python ./raspberry-pi/tests/test_uart_motor.py
 ```
 
 ### Pico 端
