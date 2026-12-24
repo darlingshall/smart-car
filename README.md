@@ -52,8 +52,14 @@ smart-car/
 │   ├── uart-protocol.md    # 串口协议与指令表
 │   └── changelog.md        # 版本记录
 ├── raspberry-pi/           # 树莓派端代码
+│   ├── tests/
+│       ├── step1.py
+│       ├── step2.py
+│       ├── step3.py
+│       ├── step4.py
+│       ├── test_uart_motor.py
 │   ├── 1.py
-│   ├── 2.py
+│   ├── main.py
 │   ├── yolo_26
 │   ├── test_pico.py        # 串口测试脚本
 │   └── requirements.txt
