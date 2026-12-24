@@ -57,7 +57,7 @@ smart-car/
 │       ├── step2.py
 │       ├── step3.py
 │       ├── step4.py
-│       ├── test_uart_motor.py
+│       └── test_uart_motor.py
 │   ├── 1.py
 │   ├── main.py
 │   ├── yolo_26
