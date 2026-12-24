@@ -148,7 +148,7 @@ try:
                 # 未发现目标，按扫描间隔原地旋转扫描
                 if now - last_scan_time > scan_interval:
                     uart.write(lost_direction)
-                    time.sleep(0.5)
+                    time.sleep(0.4)
                     uart.write(b"S")        # 旋转后停止
                     last_scan_time = now
                     print(f"扫描中...原地{'顺时针旋转' if lost_direction == b'L' else '逆时针旋转'}")
