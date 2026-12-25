@@ -61,12 +61,11 @@ def control_car(x_center):
     now = time.time()
     if now - last_cmd_time < 0.2:       # 指令发送间隔至少 0.2 秒，避免串口拥堵
         return
-    # 发送前清空缓冲区，丢弃积压的旧指令
     if x_center < 0.2:                  # 目标在画面最左侧
         uart.write(b"L"); print("原地逆时针旋转")
     elif x_center < 0.4:                # 目标在画面偏左
         uart.write(b"A"); print("左拐")
-    elif x_center > 0.9:                # 目标在画面偏右
+    elif x_center > 0.9:                # 目标在画面最右侧
         uart.write(b"R"); print("原地顺时针旋转")
     elif x_center > 0.7:                # 目标在画面偏右
         uart.write(b"D"); print("右拐")
@@ -151,7 +150,7 @@ try:
                     time.sleep(0.4)
                     uart.write(b"S")        # 旋转后停止
                     last_scan_time = now
-                    print(f"扫描中...原地{'顺时针旋转' if lost_direction == b'L' else '逆时针旋转'}")
+                    print(f"扫描中...原地{'逆时针旋转' if lost_direction == b'L' else '顺时针旋转'}")
 
         elif state == "tracking":
             # 跟踪状态：持续跟踪已锁定目标
@@ -173,7 +172,9 @@ try:
                     lost_direction = b"L"       # 目标在左侧丢失，向左扫描
                 locked_target_id = None
                 state = "scanning"
-                uart.write(b"D")
+                uart.write(lost_direction)
+                time.sleep(0.2)                 # 轻轻点一下，别转过头
+                uart.write(b"S")                # 停下来等下一帧看人还在不在
                 print("目标丢失，回到扫描")
 
         # ---------- 可视化：画检测框 + ROI 区域 ----------
