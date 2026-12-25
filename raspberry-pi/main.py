@@ -107,29 +107,45 @@ try:
                      classes=[0], verbose=False, conf=0.5
                      )
 
-        # 解析检测结果
-        current_target_id = None        # 当前帧中 ROI 内目标的 ID
-        current_x_center = None         # 当前帧中 ROI 内目标的水平中心（归一化）
-
         # 判断是否有检测结果
         has_det = (result[0].boxes is not None
                    and len(result[0].boxes) > 0
                    )
 
+        # 收集 ROI 内所有候选目标：(norm_id, x_center, area)
+        candidates = []  
+
         if has_det:
             boxes = result[0].boxes
-            # 获取每个检测框的跟踪 ID（若没有 ID 则用 None 占位）
             ids = boxes.id.int().cpu().tolist() if boxes.id is not None else [None] * len(boxes)
+            xyxyn = boxes.xyxyn.cpu().tolist()
             for i, obj_id in enumerate(ids):
-                # 获取归一化的边界框坐标 (x1, y1, x2, y2)
-                x1_n, y1_n, x2_n, y2_n = boxes.xyxyn[i].cpu().tolist()
-                # 计算边界框中心点（归一化）
+                x1_n, y1_n, x2_n, y2_n = xyxyn[i]
                 x_center, y_center = (x1_n + x2_n) / 2, (y1_n + y2_n) / 2
-                # 判断中心点是否落在 ROI 内
                 if ROI_X_MIN <= x_center <= ROI_X_MAX and ROI_Y_MIN <= y_center <= ROI_Y_MAX:
-                    current_target_id = obj_id if obj_id is not None else -1        # 无ID时用-1代替
-                    current_x_center = x_center
-                    break       # 只取第一个满足条件的目标
+                    norm_id = obj_id if obj_id is not None else -1
+                    area = max(0.0, (x2_n - x1_n) * (y2_n - y1_n))
+                    candidates.append((norm_id, x_center, area))
+
+        # 按优先级挑出当前帧目标：tracking 优先续旧 ID，否则选 ROI 内面积最大者
+        current_target_id = None
+        current_x_center = None
+
+        if candidates:
+            # 1. 跟踪状态下优先续上已锁定的 ID
+            if state == "tracking" and locked_target_id is not None:
+                for obj_id, x_center, _ in candidates:
+                    if obj_id == locked_target_id:
+                        current_target_id = obj_id
+                        current_x_center = x_center
+                        break
+
+            # 2. 扫描状态，或锁定 ID 没出现时，选框面积最大的目标
+            if current_target_id is None:
+                best_id, best_x, _ = max(candidates, key=lambda item: item[2])
+                current_target_id = best_id
+                current_x_center = best_x
+
 
         now = time.time()
 
@@ -154,8 +170,9 @@ try:
 
         elif state == "tracking":
             # 跟踪状态：持续跟踪已锁定目标
-            if current_target_id == locked_target_id or (locked_target_id == -1 and current_target_id is not None):
+            if  current_target_id is not None:
                 # 目标仍在 ROI 内（或原目标无ID但当前有目标）
+                locked_target_id = current_target_id
                 last_known_x = current_x_center
                 if now - target_enter_time >= lock_delay:
                     # 锁定稳定后，根据目标位置控制小车
@@ -175,6 +192,7 @@ try:
                 uart.write(lost_direction)
                 time.sleep(0.2)                 # 轻轻点一下，别转过头
                 uart.write(b"S")                # 停下来等下一帧看人还在不在
+                last_scan_time = now            # 重置扫描计时，防止紧接着再转一次
                 print("目标丢失，回到扫描")
 
         # ---------- 可视化：画检测框 + ROI 区域 ----------
@@ -201,7 +219,7 @@ finally:
     try:
         ffmpeg.stdin.close()        # 关闭 FFmpeg 输入管道
         ffmpeg.wait()               # 等待 FFmpeg 进程结束
-    except:
+    except Exception:
         pass
     picam2.stop()                   # 停止摄像头
     uart.close()                    # 关闭串口
