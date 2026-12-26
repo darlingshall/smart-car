@@ -40,7 +40,7 @@ print("模型已加载")
 ffmpeg_cmd = [
     'ffmpeg', '-y',                             # 覆盖输出文件
     '-f', 'rawvideo', '-vcodec', 'rawvideo',    # 输入为原始视频帧
-    '-s', '320x240', '-pix_fmt', 'bgr24', '-r', '10',   # 输入尺寸、像素格式、帧率
+    '-s', '320x240', '-pix_fmt', 'bgr24', '-r', '6',   # 输入尺寸、像素格式、帧率
     '-i', '-',                                  # 从标准输入(stdin)读取
     '-c:v', 'libx264', '-preset', 'ultrafast',  # H.264 编码，超快预设
     '-tune', 'zerolatency', '-pix_fmt', 'yuv420p',  # 零延迟调优，输出像素格式
@@ -209,7 +209,7 @@ try:
             print("FFmpeg 管道断开，尝试重启推流……")
             ffmpeg.wait()
             ffmpeg = subprocess.Popen(ffmpeg_cmd, stdin=subprocess.PIPE, bufsize=0)    
-
+        
 # ============================================================
 # 异常处理与资源释放
 # ============================================================
