@@ -120,6 +120,8 @@ try:
             ids = boxes.id.int().cpu().tolist() if boxes.id is not None else [None] * len(boxes)
             xyxyn = boxes.xyxyn.cpu().tolist()
             for i, obj_id in enumerate(ids):
+                if state == "scanning" and obj_id is None:
+                    continue
                 x1_n, y1_n, x2_n, y2_n = xyxyn[i]
                 x_center, y_center = (x1_n + x2_n) / 2, (y1_n + y2_n) / 2
                 if ROI_X_MIN <= x_center <= ROI_X_MAX and ROI_Y_MIN <= y_center <= ROI_Y_MAX:
