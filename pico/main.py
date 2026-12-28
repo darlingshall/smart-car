@@ -101,17 +101,15 @@ def stop_all():
 # ============================================================
 BASE_SPEED = 30000
 
-BASE_SPEED = 30000
-
 def forward():
     """直行：左右轮同速正转"""
     uart.write(b"RX cmd=F act=forward\n")
-    drive(BASE_SPEED, BASE_SPEED)
+    drive(-BASE_SPEED, -BASE_SPEED)
     
 def backward():
     """后退：左右轮同速反转"""
     uart.write(b"RX cmd=B act=backward\n")
-    drive(-BASE_SPEED, -BASE_SPEED)
+    drive(BASE_SPEED, BASE_SPEED)
 
 def turn_left():
     """原地左转：左轮反转，右轮正转（差速转向）"""
@@ -123,32 +121,33 @@ def turn_right():
     uart.write(b"RX cmd=R act=turn_right\n")
     drive(-BASE_SPEED, BASE_SPEED)
     
+    
 def arc_left():
     """左弧线：右轮半速，实现大半径左转"""
     uart.write(b"RX cmd=A act=arc_left\n")
-    drive(BASE_SPEED, int(BASE_SPEED * 0.5))
+    drive(-int(BASE_SPEED * 0.5), -BASE_SPEED)
     
 def arc_right():
     """右弧线：左轮半速，实现大半径右转"""
     uart.write(b"RX cmd=D act=arc_right\n")
-    drive(int(BASE_SPEED * 0.5), BASE_SPEED)
+    drive(-BASE_SPEED, -int(BASE_SPEED * 0.5))
     
 def back_left():
     """左后弧线：右轮半速反转，实现大半径左后转"""
     uart.write(b"RX cmd=Q act=back_left\n")
-    drive(-BASE_SPEED, -int(BASE_SPEED * 0.5))
+    drive(int(BASE_SPEED * 0.5), BASE_SPEED)
     
 def back_right():
     """右后弧线：左轮半速反转，实现大半径右后转"""
     uart.write(b"RX cmd=E act=back_right\n")
-    drive(-int(BASE_SPEED * 0.5), -BASE_SPEED)
+    drive(BASE_SPEED, int(BASE_SPEED * 0.5))
 
 # ============================================================
 # 初始化 LED 与串口
 # ============================================================
 led = Pin(25, Pin.OUT)          # 板载 LED（GP25）
 led_counter = 0                 # LED 计数器（未使用）
-uart = UART(0, baudrate=115200, tx=Pin(16), rx=Pin(17))     # 串口0，115200波特率
+uart = UART(1, baudrate=115200, tx=Pin(20), rx=Pin(21))     # 串口1，115200波特率
 last_cmd = time.ticks_ms()      # 记录上一次收到有效指令的时间戳
 
 # ============================================================
@@ -217,3 +216,5 @@ finally:
         pwm.deinit()        # 释放 PWM 资源
 
     uart.deinit()           # 释放串口资源
+
+
