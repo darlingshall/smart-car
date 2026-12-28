@@ -64,21 +64,22 @@ def drive(left_speed, right_speed):
     right_speed = max(-65535, min(65535, right_speed))
     
     # 控制右侧 (电机 A 和 C)
-    left_dir = 1 if left_speed >= 0 else 0      # 根据符号确定正反转
-    left_pwm = abs(left_speed)                  # 取绝对值作为 PWM 占空比
-    set_motor(0, left_pwm, left_dir) # 电机 A
-    set_motor(2, left_pwm, left_dir) # 电机 C
+    right_dir = 0 if right_speed >= 0 else 1      # 根据符号确定正反转
+    right_pwm = abs(right_speed)                  # 取绝对值作为 PWM 占空比
+    set_motor(0, right_pwm, right_dir) # 电机 A
+    set_motor(2, right_pwm, right_dir) # 电机 C
     
     # 控制左侧 (电机 B 和 D)
-    right_dir = 1 if right_speed >= 0 else 0
-    right_pwm = abs(right_speed)
-    set_motor(1, right_pwm, right_dir) # 电机 B
-    set_motor(3, right_pwm, right_dir) # 电机 D
+    left_dir = 0 if left_speed >= 0 else 1
+    left_pwm = abs(left_speed)
+    set_motor(1, left_pwm, left_dir) # 电机 B
+    set_motor(3, left_pwm, left_dir) # 电机 D
 
 def brake_all():
     """全车短接制动
     方向引脚全部置 1 使 H 桥短接电机两端，实现快速制动
     """
+    uart.write(b"RX cmd=H act=brake_all\n")
     for d in dirs:
         d.value(1)
     for pwm in pwms:
@@ -88,6 +89,7 @@ def stop_all():
     """全车滑行停止
     方向引脚全部置 0，PWM 占空比归零，电机自由滑行
     """
+    uart.write(b"RX cmd=S act=stop_all\n")
     for d in dirs:
         d.value(0)
     for pwm in pwms:
@@ -103,34 +105,42 @@ BASE_SPEED = 30000
 
 def forward():
     """直行：左右轮同速正转"""
+    uart.write(b"RX cmd=F act=forward\n")
     drive(BASE_SPEED, BASE_SPEED)
     
 def backward():
     """后退：左右轮同速反转"""
+    uart.write(b"RX cmd=B act=backward\n")
     drive(-BASE_SPEED, -BASE_SPEED)
 
 def turn_left():
     """原地左转：左轮反转，右轮正转（差速转向）"""
+    uart.write(b"RX cmd=L act=turn_left\n")
     drive(BASE_SPEED, -BASE_SPEED)
     
 def turn_right():
     """原地右转：左轮正转，右轮反转（差速转向）"""
+    uart.write(b"RX cmd=R act=turn_right\n")
     drive(-BASE_SPEED, BASE_SPEED)
     
 def arc_left():
     """左弧线：右轮半速，实现大半径左转"""
+    uart.write(b"RX cmd=A act=arc_left\n")
     drive(BASE_SPEED, int(BASE_SPEED * 0.5))
     
 def arc_right():
     """右弧线：左轮半速，实现大半径右转"""
+    uart.write(b"RX cmd=D act=arc_right\n")
     drive(int(BASE_SPEED * 0.5), BASE_SPEED)
     
 def back_left():
     """左后弧线：右轮半速反转，实现大半径左后转"""
+    uart.write(b"RX cmd=Q act=back_left\n")
     drive(-BASE_SPEED, -int(BASE_SPEED * 0.5))
     
 def back_right():
     """右后弧线：左轮半速反转，实现大半径右后转"""
+    uart.write(b"RX cmd=E act=back_right\n")
     drive(-int(BASE_SPEED * 0.5), -BASE_SPEED)
 
 # ============================================================
