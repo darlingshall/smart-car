@@ -7,12 +7,54 @@ import cv2                          # OpenCV 图像处理
 import subprocess                   # 用于启动 FFmpeg 推流子进程
 import serial                       # 串口通信（与下位机/单片机通信）
 import time                         # 时间相关操作
+import datetime
+import threading
 
 # ============================================================
 # 初始化串口
 # ============================================================
 uart = serial.Serial('/dev/serial0', 115200, timeout=1)     # 打开树莓派串口0，波特率115200
 print("串口已打开")
+
+LOG_PATH = "/home/pi/Project/raspberry-pi/car_trace.log"
+log_lock = threading.Lock()
+log_file = open(LOG_PATH, "a", buffering=1, encoding="utf-8")  # 行缓冲，尽量少丢日志
+stop_event = threading.Event()
+uart_lock = threading.Lock()
+
+def write_log(source: str, msg: str):
+    ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    line = f"{ts} | {source:<4} | {msg}\n"
+    with log_lock:
+        log_file.write(line)
+
+def send_cmd_logged(cmd: bytes, reason: str = ""):
+    try:
+        with uart_lock:
+            uart.write(cmd)
+        write_log("PI", f"TX cmd={cmd.decode(errors='replace')} {reason}".strip())
+    except serial.SerialException as e:
+        write_log("PI", f"TX_ERR cmd={cmd} err={e}")
+def uart_reader_loop():
+    while not stop_event.is_set():
+        try:
+            # 仅在有可读字节时再读，避免长期占用串口或卡住退出
+            if uart.in_waiting > 0:
+                raw = uart.readline()
+                if raw:
+                    text = raw.decode("utf-8", errors="replace").strip()
+                    if text:
+                        write_log("PICO", text)
+            else:
+                time.sleep(0.02)
+        except serial.SerialException:
+            break
+        except Exception as e:
+            if not stop_event.is_set():
+                write_log("PI", f"RX_ERR {e}")
+            break
+
+threading.Thread(target=uart_reader_loop, daemon=True).start()
 
 # ============================================================
 # 初始化摄像头
@@ -62,15 +104,20 @@ def control_car(x_center):
     if now - last_cmd_time < 0.2:       # 指令发送间隔至少 0.2 秒，避免串口拥堵
         return
     if x_center < 0.2:                  # 目标在画面最左侧
-        uart.write(b"L"); print("原地逆时针旋转")
+        send_cmd_logged(b"L", "原地逆时针旋转")
+        # uart.write(b"L"); print("原地逆时针旋转")
     elif x_center < 0.4:                # 目标在画面偏左
-        uart.write(b"A"); print("左拐")
+        send_cmd_logged(b"A", "左拐")
+        # uart.write(b"A"); print("左拐")
     elif x_center > 0.9:                # 目标在画面最右侧
-        uart.write(b"R"); print("原地顺时针旋转")
+        send_cmd_logged(b"R", "原地顺时针旋转")
+        # uart.write(b"R"); print("原地顺时针旋转")
     elif x_center > 0.7:                # 目标在画面偏右
-        uart.write(b"D"); print("右拐")
+        send_cmd_logged(b"D", "右拐")
+        # uart.write(b"D"); print("右拐")
     else:                               # 目标在画面中间区域
-        uart.write(b"F"); print("直行")
+        send_cmd_logged(b"F", "直行")
+        # uart.write(b"F"); print("直行")
     last_cmd_time = now
 
 # ============================================================
@@ -159,14 +206,17 @@ try:
                 locked_target_id = current_target_id
                 target_enter_time = now
                 state = "tracking"
-                uart.write(b"S")        # 发送停止指令，先稳住
+                send_cmd_logged(b"S", f"发现目标 ID={locked_target_id}，锁定中...")
+                # uart.write(b"S")        # 发送停止指令，先稳住
                 print(f"发现目标 ID={locked_target_id}，锁定中...")
             else:
                 # 未发现目标，按扫描间隔原地旋转扫描
                 if now - last_scan_time > scan_interval:
-                    uart.write(lost_direction)
+                    send_cmd_logged(lost_direction, f"扫描中...原地{'逆时针旋转' if lost_direction == b'L' else '顺时针旋转'}")
+                    # uart.write(lost_direction)
                     time.sleep(0.4)
-                    uart.write(b"S")        # 旋转后停止
+                    send_cmd_logged(b"S", "扫描阶段……原地旋转特定角度后停下观察……")
+                    # uart.write(b"S")        # 旋转后停止
                     last_scan_time = now
                     print(f"扫描中...原地{'逆时针旋转' if lost_direction == b'L' else '顺时针旋转'}")
 
@@ -181,7 +231,8 @@ try:
                     control_car(current_x_center)
                 else:
                     # 锁定初期先停止，等待稳定
-                    uart.write(b"S")
+                    send_cmd_logged(b"S", "锁定初期先停止，等待稳定")
+                    # uart.write(b"S")
             else:
                 # 目标丢失
                 # 根据目标最后出现的位置决定扫描方向
@@ -191,9 +242,11 @@ try:
                     lost_direction = b"L"       # 目标在左侧丢失，向左扫描
                 locked_target_id = None
                 state = "scanning"
-                uart.write(lost_direction)
+                send_cmd_logged(lost_direction, "目标丢失，回到扫描")
+                # uart.write(lost_direction)
                 time.sleep(0.2)                 # 轻轻点一下，别转过头
-                uart.write(b"S")                # 停下来等下一帧看人还在不在
+                send_cmd_logged(b"S", "目标丢失，在目标消失方向上原地旋转后停下来等下一帧看人还在不在")
+                # uart.write(b"S")                # 停下来等下一帧看人还在不在
                 last_scan_time = now            # 重置扫描计时，防止紧接着再转一次
                 print("目标丢失，回到扫描")
 
@@ -215,14 +268,26 @@ try:
 # ============================================================
 # 异常处理与资源释放
 # ============================================================
-except KeyboardInterrupt:
-    print("\n手动停止")
 finally:
+    stop_event.set()
+    time.sleep(0.05)  # 给读线程一点时间退出循环
     try:
-        ffmpeg.stdin.close()        # 关闭 FFmpeg 输入管道
-        ffmpeg.wait()               # 等待 FFmpeg 进程结束
+        ffmpeg.stdin.close()
+        ffmpeg.wait()
     except Exception:
         pass
-    picam2.stop()                   # 停止摄像头
-    uart.close()                    # 关闭串口
+    try:
+        picam2.stop()
+    except Exception:
+        pass
+    try:
+        with uart_lock:
+            uart.close()
+    except Exception:
+        pass
+    with log_lock:
+        try:
+            log_file.close()
+        except Exception:
+            pass
     print("所有资源已释放")
