@@ -4,7 +4,6 @@
 from machine import UART, Pin, PWM
 import time
 
-
 # ============================================================
 # 1. 初始化 PWM 调速 (GP2~GP5)
 # 四个电机分别对应四路 PWM 输出，用于调节转速
@@ -87,7 +86,7 @@ def brake_all():
 
 def stop_all():
     """全车滑行停止
-    方向引脚全部置 0，PWM 占空比归零，电机自由滑行
+    方向引脚全部置 0, PWM 占空比归零，电机自由滑行
     """
     uart.write(b"RX cmd=S act=stop_all\n")
     for d in dirs:
