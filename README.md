@@ -59,8 +59,10 @@ smart-car/
 │       ├── step4.py
 │       └── test_uart_motor.py
 │   ├── 1.py
-│   ├── main.py
+│   ├── main.py             # 主程序
+│   ├── readme.md           # main.py说明文档
 │   ├── yolo_26
+│   ├── car_trace.log       # 日志文件
 │   ├── test_pico.py        # 串口测试脚本
 │   └── requirements.txt
 └── pico/                   # Pico 端代码
@@ -104,8 +106,11 @@ python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 
-# 串口测试
-python ./raspberry-pi/tests/test_uart_motor.py
+# 1. 先做串口/电机链路测试（建议先架空或确认安全）
+python tests/test_uart_motor.py
+
+# 2. 启动视觉跟车主程序（需提前准备好 ONNX 模型与串口接线）
+python main.py
 ```
 
 ### Pico 端
