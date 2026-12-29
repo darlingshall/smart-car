@@ -34,6 +34,13 @@ for d in dirs:
 stby = Pin(0, Pin.OUT)
 stby.value(1)       # 使能电机驱动
 
+# ============================================================
+# 初始化 LED 与串口
+# ============================================================
+led = Pin(25, Pin.OUT)          # 板载 LED（GP25）
+uart = UART(1, baudrate=115200, tx=Pin(20), rx=Pin(21))     # 串口1，115200波特率
+last_cmd = time.ticks_ms()      # 记录上一次收到有效指令的时间戳
+
 # ==========================================
 # 核心控制函数
 # ==========================================
@@ -101,22 +108,22 @@ def stop_all():
 BASE_SPEED = 30000
 
 def forward():
-    """直行：左右轮同速正转"""
+    """直行：左右轮同速反转"""
     uart.write(b"RX cmd=F act=forward\n")
     drive(-BASE_SPEED, -BASE_SPEED)
     
 def backward():
-    """后退：左右轮同速反转"""
+    """后退：左右轮同速正转"""
     uart.write(b"RX cmd=B act=backward\n")
     drive(BASE_SPEED, BASE_SPEED)
 
 def turn_left():
-    """原地左转：左轮反转，右轮正转（差速转向）"""
+    """原地左转：左轮正转，右轮反转（差速转向）"""
     uart.write(b"RX cmd=L act=turn_left\n")
     drive(BASE_SPEED, -BASE_SPEED)
     
 def turn_right():
-    """原地右转：左轮正转，右轮反转（差速转向）"""
+    """原地右转：左轮反转，右轮正转（差速转向）"""
     uart.write(b"RX cmd=R act=turn_right\n")
     drive(-BASE_SPEED, BASE_SPEED)
     
@@ -140,14 +147,6 @@ def back_right():
     """右后弧线：左轮半速反转，实现大半径右后转"""
     uart.write(b"RX cmd=E act=back_right\n")
     drive(BASE_SPEED, int(BASE_SPEED * 0.5))
-
-# ============================================================
-# 初始化 LED 与串口
-# ============================================================
-led = Pin(25, Pin.OUT)          # 板载 LED（GP25）
-led_counter = 0                 # LED 计数器（未使用）
-uart = UART(1, baudrate=115200, tx=Pin(20), rx=Pin(21))     # 串口1，115200波特率
-last_cmd = time.ticks_ms()      # 记录上一次收到有效指令的时间戳
 
 # ============================================================
 # 指令映射表：串口单字节命令 -> 对应动作函数
